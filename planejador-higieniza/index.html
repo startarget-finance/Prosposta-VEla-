@@ -279,6 +279,7 @@ tfoot td{font-weight:900}
 .pg .tq ul{margin:0;padding-left:16px}
 .pg .foot{position:absolute;left:48px;right:48px;bottom:22px;display:flex;justify-content:space-between;font-size:10px;color:#666;font-weight:700;letter-spacing:.08em}
 </style>
+<style>@media print{@page{size:A4;margin:0}body.printing>*:not(#rep){display:none!important}body.printing #rep{position:static!important;left:0!important;width:210mm!important}body.printing .pg{width:210mm!important;height:296.5mm!important;page-break-after:always;break-after:page;margin:0!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}body.printing .pg *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style>
 <div id="rep" aria-hidden="true"></div>
 
 <script>
@@ -465,15 +466,25 @@ function pages(){const R=calc(),nm=esc(S.nome||"Higieniza RS"),mx=Math.max(...R.
 }
 const load=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
 let dl=null;(async()=>{try{dl=window.claude?.use?await window.claude.use("downloads"):null}catch(e){dl=null}})();
+const loadAny=async(urls,test)=>{for(const u of urls){if(test())return;try{await load(u)}catch(e){}}if(!test())throw new Error("biblioteca de PDF não carregou")};
+function buildEls(){const P=pages(),rep=$("rep");rep.innerHTML="";const els=[];
+ const add=h=>{rep.insertAdjacentHTML("beforeend",h);const el=rep.lastElementChild;els.push(el);return el};
+ P.fixed.forEach(add);
+ let q=0,n=3;while(q<4){const el=add(`<div class="pg"><div class="eb">PLANO DE JOGO</div><h2>trimestre a <span>trimestre</span></h2>${P.tq(q)}${q<3?P.tq(q+1):""}${P.foot(n)}</div>`);
+  if(q<3&&el.scrollHeight>1123){el.remove();els.pop();add(`<div class="pg"><div class="eb">PLANO DE JOGO</div><h2>trimestre a <span>trimestre</span></h2>${P.tq(q)}${P.foot(n)}</div>`);q+=1}else q+=2;n++}
+ return els}
+function printFallback(m,why){
+ buildEls();document.body.classList.add("printing");
+ m.textContent="Abrindo a impressão: escolha “Salvar como PDF” e salve."+(why?" (motivo: "+why+")":"");
+ const done=()=>{document.body.classList.remove("printing");$("rep").innerHTML="";window.removeEventListener("afterprint",done)};
+ window.addEventListener("afterprint",done);
+ setTimeout(()=>{try{window.print()}catch(e){done();m.textContent="Não foi possível gerar o PDF. Use “Copiar resumo”."}},400)}
 $("bPdf").onclick=async()=>{const m=$("msg");m.textContent="Montando o seu relatório…";
- try{if(!window.html2canvas)await load("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");
-  if(!window.jspdf)await load("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+ try{
+  await loadAny(["https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js","https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"],()=>!!window.html2canvas);
+  await loadAny(["https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js","https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"],()=>!!window.jspdf);
   try{await document.fonts.ready}catch(e){}
-  const P=pages(),rep=$("rep");rep.innerHTML="";const els=[];
-  const add=h=>{rep.insertAdjacentHTML("beforeend",h);const el=rep.lastElementChild;els.push(el);return el};
-  P.fixed.forEach(add);
-  let q=0,n=3;while(q<4){const el=add(`<div class="pg"><div class="eb">PLANO DE JOGO</div><h2>trimestre a <span>trimestre</span></h2>${P.tq(q)}${q<3?P.tq(q+1):""}${P.foot(n)}</div>`);
-   if(q<3&&el.scrollHeight>1123){el.remove();els.pop();add(`<div class="pg"><div class="eb">PLANO DE JOGO</div><h2>trimestre a <span>trimestre</span></h2>${P.tq(q)}${P.foot(n)}</div>`);q+=1}else q+=2;n++}
+  const els=buildEls(),rep=$("rep");
   const {jsPDF}=window.jspdf,d=new jsPDF({unit:"pt",format:"a4"});
   for(let i=0;i<els.length;i++){m.textContent="Gerando página "+(i+1)+" de "+els.length+"…";
    const cv=await html2canvas(els[i],{scale:2,backgroundColor:"#ffffff",useCORS:true,logging:false,width:794,height:1123,windowWidth:794});
@@ -481,7 +492,11 @@ $("bPdf").onclick=async()=>{const m=$("msg");m.textContent="Montando o seu relat
   rep.innerHTML="";
   const blob=d.output("blob"),fn="Plano Temporada 2027 - "+(S.nome||"Higieniza RS").replace(/[^\p{L}\d .-]/gu,"").trim()+".pdf";
   if(dl){await dl.save({filename:fn,data:blob});m.textContent="PDF salvo."}else{const a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);m.textContent="PDF baixado. Confira a pasta de downloads."}
- }catch(e){$("rep").innerHTML="";m.textContent=e?.code=="declined"?"Download cancelado.":"Não foi possível gerar o PDF agora. Use “Copiar resumo”."}};
+ }catch(e){
+  $("rep").innerHTML="";
+  if(e?.code=="declined"){m.textContent="Download cancelado.";return}
+  if(dl){m.textContent="Não foi possível gerar o PDF agora. Use “Copiar resumo”.";return}
+  printFallback(m,String(e&&e.message||e).slice(0,80))}};
 all();
 window.__pages=pages;
 }
